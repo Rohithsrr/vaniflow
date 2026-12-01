@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Dict, Optional
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from google import genai
 from google.genai import types
 from app.core.config import settings
@@ -132,11 +133,20 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
     try:
         db_session = AsyncSessionLocal()
 
-        telemetry_record = TelemetrySession(
-            session_id=session_id,
-            language_mode=language_mode,
+        existing_tel = await db_session.execute(
+            select(TelemetrySession).where(TelemetrySession.session_id == session_id)
         )
-        db_session.add(telemetry_record)
+        telemetry_record = existing_tel.scalar_one_or_none()
+        if telemetry_record:
+            telemetry_record.is_active = True
+            telemetry_record.ended_at = None
+            telemetry_record.language_mode = language_mode
+        else:
+            telemetry_record = TelemetrySession(
+                session_id=session_id,
+                language_mode=language_mode,
+            )
+            db_session.add(telemetry_record)
         await db_session.commit()
 
         if settings.is_vertex_ai and settings.GOOGLE_CLOUD_PROJECT:
