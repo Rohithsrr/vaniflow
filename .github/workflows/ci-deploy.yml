@@ -1,0 +1,88 @@
+name: VaniFlow CI & Cloud Run Auto-Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  PROJECT_ID: vaniflow-hackathon
+  REGION: us-central1
+  SERVICE_NAME: vaniflow-backend
+  DB_INSTANCE_NAME: vaniflow-db
+
+jobs:
+  test-and-build:
+    name: Test Backend & Build Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Backend Dependencies & Run Pytest
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt
+          pytest tests/ -v
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Frontend Dependencies & Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  deploy-cloud-run:
+    name: Auto-Deploy to Google Cloud Run
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        if: ${{ secrets.GCP_SA_KEY != '' }}
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        if: ${{ secrets.GCP_SA_KEY != '' }}
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build & Deploy to Cloud Run
+        if: ${{ secrets.GCP_SA_KEY != '' }}
+        run: |
+          IMAGE_TAG="gcr.io/${{ env.PROJECT_ID }}/${{ env.SERVICE_NAME }}:${{ github.sha }}"
+          INSTANCE_CONNECTION="${{ env.PROJECT_ID }}:${{ env.REGION }}:${{ env.DB_INSTANCE_NAME }}"
+
+          gcloud builds submit \
+            --config=deploy/cloudbuild.yaml \
+            --substitutions="_IMAGE_TAG=${IMAGE_TAG}" \
+            --project="${{ env.PROJECT_ID }}" \
+            .
+
+          gcloud run deploy "${{ env.SERVICE_NAME }}" \
+            --image="${IMAGE_TAG}" \
+            --platform=managed \
+            --region="${{ env.REGION }}" \
+            --min-instances=0 \
+            --max-instances=2 \
+            --cpu=1 \
+            --memory=512Mi \
+            --timeout=300 \
+            --concurrency=20 \
+            --set-env-vars="DATABASE_URL=postgresql+asyncpg://vaniflow:${{ secrets.DB_PASSWORD }}@/vaniflow?host=/cloudsql/${INSTANCE_CONNECTION}" \
+            --set-env-vars="USE_VERTEX_AI=true,GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=${{ env.PROJECT_ID }},GOOGLE_CLOUD_LOCATION=${{ env.REGION }},SESSION_IDLE_TIMEOUT_SECONDS=300,DEBUG=false,GEMINI_LIVE_MODEL=gemini-3.8-live" \
+            --add-cloudsql-instances="${INSTANCE_CONNECTION}" \
+            --allow-unauthenticated \
+            --project="${{ env.PROJECT_ID }}"
