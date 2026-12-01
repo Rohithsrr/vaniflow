@@ -17,7 +17,8 @@ jobs:
     name: Test Backend & Build Frontend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        run: git clone --depth=1 --branch main https://github.com/${{ github.repository }}.git .
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -49,7 +50,8 @@ jobs:
     env:
       HAS_GCP_KEY: ${{ secrets.GCP_SA_KEY != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        run: git clone --depth=1 --branch main https://github.com/${{ github.repository }}.git .
 
       - name: Authenticate to Google Cloud
         if: env.HAS_GCP_KEY == 'true'
