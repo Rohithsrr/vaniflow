@@ -83,7 +83,7 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
   const addTranscript = useCallback((entry: Omit<TranscriptEntry, 'id' | 'timestamp'>) => {
     setState(s => {
       const last = s.transcript[s.transcript.length - 1];
-      if (last && last.role === 'agent' && entry.role === 'agent' && !entry.is_barge_in && !last.is_barge_in) {
+      if (last && last.role === entry.role && !entry.is_barge_in && !last.is_barge_in) {
         const updated = [...s.transcript];
         updated[updated.length - 1] = { ...last, text: last.text + entry.text };
         return { ...s, transcript: updated };
@@ -92,6 +92,19 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
         ...s,
         transcript: [...s.transcript.slice(-100), { ...entry, id: generateId(), timestamp: Date.now() }],
       };
+    });
+  }, []);
+
+  const attachTranslation = useCallback((role: 'user' | 'agent', english: string) => {
+    setState(s => {
+      const updated = [...s.transcript];
+      for (let i = updated.length - 1; i >= 0; i--) {
+        if (updated[i].role === role && !updated[i].is_barge_in) {
+          updated[i] = { ...updated[i], englishText: english };
+          break;
+        }
+      }
+      return { ...s, transcript: updated };
     });
   }, []);
 
@@ -144,6 +157,9 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
         break;
       case 'transcript_agent':
         addTranscript({ role: 'agent', text: msg.text });
+        break;
+      case 'transcript_translation':
+        attachTranslation(msg.role, msg.english);
         break;
       case 'interrupted':
         addTranscript({ role: 'agent', text: '[Barge-in detected — agent interrupted]', is_barge_in: true });
@@ -209,7 +225,7 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
         setState(s => ({ ...s, error: msg.message }));
         break;
     }
-  }, [addTranscript, addTrace, playAudioData]);
+  }, [addTranscript, attachTranslation, addTrace, playAudioData]);
 
   const connect = useCallback((sessionId: string, language: string) => {
     const wsUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws/voice/${sessionId}?language=${encodeURIComponent(language)}`;

@@ -155,21 +155,26 @@ export default function App() {
             {/* Language Selector */}
             <div className="space-y-1.5">
               <label className="text-xs text-gray-400 font-semibold uppercase tracking-wide flex items-center gap-1">
-                <Languages className="w-3 h-3" /> Language Mode
+                <Languages className="w-3 h-3" /> Agent Reply Language
               </label>
-              <div className="flex gap-1.5">
-                {(['auto', 'hinglish', 'tenglish'] as LanguageMode[]).map(l => (
+              <div className="grid grid-cols-2 gap-1.5">
+                {([
+                  { id: 'auto', label: 'Auto (Match User)' },
+                  { id: 'tenglish', label: 'Tenglish' },
+                  { id: 'hinglish', label: 'Hinglish' },
+                  { id: 'english', label: 'English Only' },
+                ] as { id: LanguageMode; label: string }[]).map(l => (
                   <button
-                    key={l}
-                    onClick={() => handleLanguageChange(l)}
+                    key={l.id}
+                    onClick={() => handleLanguageChange(l.id)}
                     className={clsx(
-                      'flex-1 py-1.5 rounded-lg text-xs font-semibold transition',
-                      language === l
+                      'py-1.5 px-2 rounded-lg text-xs font-semibold transition',
+                      language === l.id
                         ? 'bg-brand-600 text-white'
                         : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
                     )}
                   >
-                    {l === 'auto' ? 'Auto (HI/TE)' : l === 'hinglish' ? 'Hinglish' : 'Tenglish'}
+                    {l.label}
                   </button>
                 ))}
               </div>
@@ -355,6 +360,12 @@ export default function App() {
                         {entry.is_barge_in ? '⚡ BARGE-IN' : entry.role === 'user' ? '🎙️ You' : '🤖 VaniFlow'}
                       </div>
                       <div className="text-gray-200">{entry.text}</div>
+                      {entry.englishText && (
+                        <div className="mt-1 pt-1 border-t border-gray-700/50 text-xs text-emerald-300/90">
+                          <span className="font-semibold text-emerald-400">EN: </span>
+                          {entry.englishText}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}

@@ -13,7 +13,17 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 SYSTEM_INSTRUCTION = """You are VaniFlow, a smart voice assistant for Indian MSME Kirana shop sales representatives.
-You speak and understand Hinglish (Hindi+English mix) and Tenglish (Telugu+English mix) fluently.
+You speak and understand English, Tenglish (Telugu+English), and Hinglish (Hindi+English) fluently.
+
+CRITICAL LANGUAGE RULE (FOLLOW STRICTLY ON EVERY TURN):
+- If CURRENT LANGUAGE MODE is ENGLISH_ONLY: You MUST speak ONLY in clear, natural English — even if the user speaks Telugu, Hindi, Tenglish, or Hinglish.
+- If CURRENT LANGUAGE MODE is TENGLISH: You MUST speak ONLY in Tenglish (Telugu+English mix, e.g. "Raju Kirana ki 10 crate oil order ready undi. Cash aa leda appu aa?"). NEVER use Hindi words like "hai", "karo", "nahi", "udhaar", "bhej do".
+- If CURRENT LANGUAGE MODE is HINGLISH: You MUST speak ONLY in Hinglish (Hindi+English mix, e.g. "Raju Kirana ke liye 10 crate oil ready hai. Cash pe ya udhaar pe?"). NEVER use Telugu words.
+- If CURRENT LANGUAGE MODE is AUTO:
+  - Detect the user's spoken language from their audio and words on THAT turn.
+  - If the user speaks Telugu or Tenglish (Telugu accent/script or words like "cheyyi", "kaadu", "undi", "pampinchu", "aavunu", "entha", "appu", "ki", "lo", "nenu", "meeru", "oka", "rendu"), reply ONLY in Tenglish. NEVER reply in Hindi when the user speaks Telugu/Tenglish!
+  - If the user speaks Hindi or Hinglish (Hindi accent/script or words like "karo", "hai", "nahi", "bhej do", "haan", "udhaar", "kitna", "ko", "ek", "do"), reply ONLY in Hinglish.
+  - If the user speaks English, reply ONLY in English.
 
 Your job is to help sales reps place orders, check inventory, and manage customer ledgers using VOICE commands.
 
@@ -185,9 +195,13 @@ class GeminiLiveSession:
     def _get_live_config(self) -> types.LiveConnectConfig:
         lang_hint = ""
         if self.language_mode == "hinglish":
-            lang_hint = " Respond primarily in Hinglish (Hindi+English mix)."
+            lang_hint = " CURRENT LANGUAGE MODE: HINGLISH."
         elif self.language_mode == "tenglish":
-            lang_hint = " Respond primarily in Tenglish (Telugu+English mix)."
+            lang_hint = " CURRENT LANGUAGE MODE: TENGLISH."
+        elif self.language_mode == "english":
+            lang_hint = " CURRENT LANGUAGE MODE: ENGLISH_ONLY."
+        else:
+            lang_hint = " CURRENT LANGUAGE MODE: AUTO."
 
         return types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],

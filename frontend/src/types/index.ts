@@ -5,7 +5,7 @@ export type OrderStatus =
   | 'REJECTED'
   | 'REVERSED';
 
-export type LanguageMode = 'auto' | 'hinglish' | 'tenglish';
+export type LanguageMode = 'auto' | 'hinglish' | 'tenglish' | 'english';
 export type NoisePreset = 'quiet' | 'counter' | 'traffic';
 
 export interface Customer {
@@ -93,6 +93,7 @@ export interface TranscriptEntry {
   timestamp: number;
   role: 'user' | 'agent';
   text: string;
+  englishText?: string;
   is_barge_in?: boolean;
 }
 
@@ -109,6 +110,7 @@ export type WSMessage =
   | { type: 'audio_output'; data: string; mime_type: string }
   | { type: 'transcript_user'; text: string; is_final: boolean }
   | { type: 'transcript_agent'; text: string; is_final: boolean }
+  | { type: 'transcript_translation'; role: 'user' | 'agent'; english: string }
   | { type: 'interrupted' }
   | { type: 'turn_complete'; turn_latency_ms: number }
   | { type: 'tool_call_start'; tool_name: string; args: Record<string, unknown>; tool_call_id: string }

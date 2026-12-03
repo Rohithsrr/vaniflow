@@ -125,7 +125,7 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
     await websocket.accept()
     logger.info(f"[{session_id}] WebSocket connected (language={language})")
 
-    language_mode = language if language in ("auto", "hinglish", "tenglish") else "auto"
+    language_mode = language if language in ("auto", "hinglish", "tenglish", "english") else "auto"
     db_session = None
     telemetry_record = None
     turn_start: Optional[float] = None
@@ -160,11 +160,13 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
 
         lang_hint = ""
         if language_mode == "hinglish":
-            lang_hint = "\n\nCURRENT LANGUAGE MODE: HINGLISH. You MUST respond in Hinglish (Hindi+English mix)."
+            lang_hint = "\n\nCURRENT LANGUAGE MODE: HINGLISH. You MUST respond ONLY in Hinglish (Hindi+English mix)."
         elif language_mode == "tenglish":
-            lang_hint = "\n\nCURRENT LANGUAGE MODE: TENGLISH. You MUST respond in Tenglish (Telugu+English mix, e.g., 'Meeru order chesaru', 'Confirm cheyyala?'). Do NOT use Hindi."
+            lang_hint = "\n\nCURRENT LANGUAGE MODE: TENGLISH. You MUST respond ONLY in Tenglish (Telugu+English mix, e.g., 'Meeru order chesaru', 'Confirm cheyyala?'). NEVER use Hindi."
+        elif language_mode == "english":
+            lang_hint = "\n\nCURRENT LANGUAGE MODE: ENGLISH_ONLY. You MUST respond ONLY in clear English, regardless of what language the user speaks."
         else:
-            lang_hint = "\n\nCURRENT LANGUAGE MODE: AUTO. Detect whether the user is speaking Tenglish, Hinglish, or English and mirror that exact language."
+            lang_hint = "\n\nCURRENT LANGUAGE MODE: AUTO. Detect whether the user is speaking Telugu/Tenglish, Hindi/Hinglish, or English and reply in that EXACT language. Never reply in Hindi if the user speaks Telugu/Tenglish."
 
         live_config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
@@ -198,6 +200,33 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
                 except Exception as e:
                     logger.warning(f"[{session_id}] Failed to send to client: {e}")
 
+            async def translate_and_send(role: str, text: str):
+                clean = text.strip()
+                if not clean:
+                    return
+                try:
+                    resp = await client.aio.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=(
+                            "Translate the following Indian kirana sales dialogue (which may be in Telugu, "
+                            "Tenglish, Hindi, Hinglish, or English) into natural English. "
+                            "Return ONLY the English translation, nothing else. If it is already in English, return it as-is.\n\n"
+                            f"Text: {clean}"
+                        ),
+                    )
+                    english = (resp.text or "").strip()
+                    if english and english.lower() != clean.lower():
+                        await send_to_client({
+                            "type": "transcript_translation",
+                            "role": role,
+                            "english": english,
+                        })
+                except Exception as e:
+                    logger.debug(f"[{session_id}] Translation skipped: {e}")
+
+            user_turn_buf: list[str] = []
+            agent_turn_buf: list[str] = []
+
             async def gemini_receive_loop():
                 nonlocal turn_start
                 while True:
@@ -222,33 +251,53 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
 
                             if content.input_transcription:
                                 turn_start = time.monotonic()
+                                chunk = content.input_transcription.text
+                                if chunk:
+                                    user_turn_buf.append(chunk)
                                 await send_to_client({
                                     "type": "transcript_user",
-                                    "text": content.input_transcription.text,
+                                    "text": chunk,
                                     "is_final": True,
                                 })
 
                             if content.output_transcription:
+                                if user_turn_buf:
+                                    full_user = "".join(user_turn_buf)
+                                    user_turn_buf.clear()
+                                    asyncio.create_task(translate_and_send("user", full_user))
+                                chunk = content.output_transcription.text
+                                if chunk:
+                                    agent_turn_buf.append(chunk)
                                 await send_to_client({
                                     "type": "transcript_agent",
-                                    "text": content.output_transcription.text,
+                                    "text": chunk,
                                     "is_final": True,
                                 })
 
                             if content.interrupted:
+                                agent_turn_buf.clear()
                                 await send_to_client({"type": "interrupted"})
                                 logger.info(f"[{session_id}] Barge-in detected")
 
-                            if content.turn_complete and turn_start:
-                                latency = (time.monotonic() - turn_start) * 1000
-                                if telemetry_record:
-                                    telemetry_record.turn_count = (telemetry_record.turn_count or 0) + 1
-                                    telemetry_record.total_turn_latency_ms = (telemetry_record.total_turn_latency_ms or 0) + latency
-                                await send_to_client({
-                                    "type": "turn_complete",
-                                    "turn_latency_ms": round(latency, 2),
-                                })
-                                turn_start = None
+                            if content.turn_complete:
+                                if user_turn_buf:
+                                    full_user = "".join(user_turn_buf)
+                                    user_turn_buf.clear()
+                                    asyncio.create_task(translate_and_send("user", full_user))
+                                if agent_turn_buf:
+                                    full_agent = "".join(agent_turn_buf)
+                                    agent_turn_buf.clear()
+                                    asyncio.create_task(translate_and_send("agent", full_agent))
+                                if turn_start:
+                                    latency = (time.monotonic() - turn_start) * 1000
+                                    if telemetry_record:
+                                        telemetry_record.turn_count = (telemetry_record.turn_count or 0) + 1
+                                        telemetry_record.total_turn_latency_ms = (telemetry_record.total_turn_latency_ms or 0) + latency
+                                    await send_to_client({
+                                        "type": "turn_complete",
+                                        "turn_latency_ms": round(latency, 2),
+                                    })
+                                    turn_start = None
 
                         if response.tool_call:
                             for fc in response.tool_call.function_calls:
@@ -353,11 +402,13 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
                         if telemetry_record:
                             telemetry_record.language_mode = language_mode
                         if language_mode == "tenglish":
-                            lang_msg = "[SYSTEM: User selected Tenglish mode. From now on, reply ONLY in Tenglish (Telugu+English mix), never Hindi.]"
+                            lang_msg = "[SYSTEM: User selected Tenglish mode. From now on, reply ONLY in Tenglish (Telugu+English mix), NEVER Hindi.]"
                         elif language_mode == "hinglish":
                             lang_msg = "[SYSTEM: User selected Hinglish mode. From now on, reply ONLY in Hinglish (Hindi+English mix).]"
+                        elif language_mode == "english":
+                            lang_msg = "[SYSTEM: User selected English-Only mode. From now on, reply ONLY in clear English, even if the user speaks Telugu or Hindi.]"
                         else:
-                            lang_msg = "[SYSTEM: User selected Auto language mode. Mirror whichever language (Tenglish, Hinglish, or English) the user speaks.]"
+                            lang_msg = "[SYSTEM: User selected Auto mode. Detect whether the user speaks Telugu/Tenglish, Hindi/Hinglish, or English and reply in that EXACT language. Never reply in Hindi if the user speaks Telugu.]"
                         await gemini_session.send_client_content(
                             turns=types.Content(role="user", parts=[types.Part(text=lang_msg)]),
                             turn_complete=False,
