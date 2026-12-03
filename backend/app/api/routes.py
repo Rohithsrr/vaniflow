@@ -197,3 +197,27 @@ async def api_lookup_customer(payload: dict, db: AsyncSession = Depends(get_db))
 async def api_check_inventory(payload: dict, db: AsyncSession = Depends(get_db)):
     svc = OrderService(db)
     return await svc.check_inventory(payload.get("sku", ""), payload.get("quantity", 1))
+
+
+@router.post("/inventory/{sku}/restock")
+async def restock_inventory(sku: str, payload: dict = None, db: AsyncSession = Depends(get_db)):
+    qty = int((payload or {}).get("quantity", 50))
+    if qty <= 0:
+        raise HTTPException(status_code=400, detail="Restock quantity must be positive")
+    res = await db.execute(select(InventoryItem).where(InventoryItem.sku == sku))
+    item = res.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail=f"SKU {sku} not found")
+    old_qty = item.quantity_in_stock
+    item.quantity_in_stock += qty
+    db.add(AuditLog(
+        event_type="INVENTORY_RESTOCKED",
+        entity_type="inventory",
+        entity_id=item.sku,
+        old_state=f'{{"quantity_in_stock": {old_qty}}}',
+        new_state=f'{{"quantity_in_stock": {item.quantity_in_stock}}}',
+        performed_by="supervisor",
+        details=f"Restocked {item.sku} by +{qty} ({old_qty} -> {item.quantity_in_stock})",
+    ))
+    await db.commit()
+    return {"status": "ok", "sku": item.sku, "new_stock": item.quantity_in_stock}

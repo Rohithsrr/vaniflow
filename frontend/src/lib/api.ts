@@ -62,6 +62,16 @@ export async function resetDemoData() {
   return res.json();
 }
 
+export async function restockInventory(sku: string, quantity = 50) {
+  const res = await fetch(`${API_BASE}/inventory/${encodeURIComponent(sku)}/restock`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ quantity }),
+  });
+  if (!res.ok) throw new Error(`Restock failed: ${res.status}`);
+  return res.json();
+}
+
 export async function fetchAuditLogs() {
   const res = await fetch(`${API_BASE}/audit-logs`);
   if (!res.ok) throw new Error(`Audit logs fetch failed: ${res.status}`);

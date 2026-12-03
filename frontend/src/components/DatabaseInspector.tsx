@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Database, RefreshCw, UserPlus, RotateCcw, Receipt } from 'lucide-react';
+import { Database, RefreshCw, UserPlus, RotateCcw, Receipt, PackagePlus } from 'lucide-react';
 import type { DashboardData, Order } from '../types';
-import { createCustomer, resetDemoData } from '../lib/api';
+import { createCustomer, resetDemoData, restockInventory } from '../lib/api';
 import { clsx } from 'clsx';
 
 interface Props {
@@ -65,6 +65,18 @@ export function DatabaseInspector({ data, onRefresh, onSelectReceipt }: Props) {
     setBusy(true);
     try {
       await resetDemoData();
+      onRefresh();
+    } catch (err) {
+      alert(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRestock(sku: string) {
+    setBusy(true);
+    try {
+      await restockInventory(sku, 50);
       onRefresh();
     } catch (err) {
       alert(String(err));
@@ -223,9 +235,20 @@ export function DatabaseInspector({ data, onRefresh, onSelectReceipt }: Props) {
                 </td>
                 <td className="py-1.5 text-right text-gray-300">₹{formatINR(item.price_per_unit)}</td>
                 <td className="py-1.5 pl-2 text-xs">
-                  {item.quantity_in_stock <= item.reorder_level
-                    ? <span className="text-red-400">⚠️ Low</span>
-                    : <span className="text-green-400">✓ OK</span>}
+                  {item.quantity_in_stock <= item.reorder_level ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-red-400 font-semibold">⚠️ Low</span>
+                      <button
+                        onClick={() => handleRestock(item.sku)}
+                        disabled={busy}
+                        className="inline-flex items-center gap-0.5 bg-amber-900/50 hover:bg-amber-800/70 text-amber-200 px-1.5 py-0.5 rounded text-[11px] transition disabled:opacity-40"
+                      >
+                        <PackagePlus className="w-3 h-3" /> +50
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-green-400">✓ OK</span>
+                  )}
                 </td>
               </tr>
             ))}

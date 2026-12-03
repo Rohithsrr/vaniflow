@@ -5,6 +5,28 @@ function generateId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
+function playHitlChime() {
+  try {
+    const ctx = new AudioContext();
+    const now = ctx.currentTime;
+    [587.33, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.08, now + idx * 0.13);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.13 + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.13);
+      osc.stop(now + idx * 0.13 + 0.13);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 500);
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
 export interface VoiceSessionState {
   isConnected: boolean;
   isRecording: boolean;
@@ -197,6 +219,7 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
         onDashboardEventRef.current?.();
         break;
       case 'hitl_required':
+        playHitlChime();
         addTrace({
           type: 'hitl_required',
           result: {

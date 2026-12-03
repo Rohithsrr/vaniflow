@@ -13,7 +13,7 @@ import { DatabaseInspector } from './components/DatabaseInspector';
 import { DemoProgressTracker } from './components/DemoProgressTracker';
 import { ReceiptModal } from './components/ReceiptModal';
 import { useVoiceSession } from './hooks/useVoiceSession';
-import { fetchDashboard } from './lib/api';
+import { fetchDashboard, restockInventory } from './lib/api';
 import type { DashboardData, LanguageMode, NoisePreset, Order } from './types';
 
 type RightTab = 'trace' | 'hitl' | 'telemetry' | 'db';
@@ -94,6 +94,7 @@ export default function App() {
   };
 
   const pendingApprovals = dashboard?.pending_approvals ?? [];
+  const lowStockItems = (dashboard?.inventory ?? []).filter(i => i.quantity_in_stock <= i.reorder_level);
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-gray-950 text-gray-100 flex flex-col">
@@ -134,6 +135,14 @@ export default function App() {
             >
               <AlertCircle className="w-3.5 h-3.5" />
               {pendingApprovals.length} Awaiting Approval
+            </button>
+          )}
+          {lowStockItems.length > 0 && (
+            <button
+              onClick={() => setRightTab('db')}
+              className="flex items-center gap-1.5 text-xs text-amber-300 bg-amber-900/40 border border-amber-500/40 px-2.5 py-1 rounded-full"
+            >
+              ⚠️ {lowStockItems.length} Low Stock
             </button>
           )}
           <span className="text-xs text-gray-500 font-mono hidden sm:inline">{sessionId}</span>
@@ -414,6 +423,26 @@ export default function App() {
 
           {/* 7-Step Live Demo Progress Tracker */}
           <DemoProgressTracker traceSteps={voiceState.traceSteps} dashboard={dashboard} />
+
+          {/* Proactive Low-Stock Alert Banner */}
+          {lowStockItems.length > 0 && (
+            <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-amber-300 font-medium">
+                ⚠️ Low Stock Alert: {lowStockItems.map(i => `${i.sku} (${i.quantity_in_stock} left)`).join(', ')}
+              </span>
+              <div className="flex gap-1.5">
+                {lowStockItems.map(i => (
+                  <button
+                    key={i.sku}
+                    onClick={async () => { await restockInventory(i.sku, 50); refreshDashboard(); }}
+                    className="bg-amber-700 hover:bg-amber-600 text-white font-semibold px-2 py-0.5 rounded transition"
+                  >
+                    Restock {i.sku} +50
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Live Latency & Unit Economics Bar always visible at top of right panel */}
           <div className="px-4 py-2 border-b border-gray-800/80 bg-gray-900/20 flex flex-wrap items-center gap-4 text-xs font-mono">
