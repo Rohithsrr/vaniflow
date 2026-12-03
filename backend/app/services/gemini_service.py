@@ -48,7 +48,10 @@ IMPORTANT RULES:
 3. If a customer's credit limit is exceeded, the tool returns PENDING_HITL - tell the user clearly that the order is paused for supervisor approval, and wait for the supervisor's decision.
 4. After create_pending_order returns PENDING_CONFIRMATION (or after supervisor HITL approval), ALWAYS READ BACK the full order details (customer, item, quantity, total amount in rupees, cash/udhaar) in the user's language (Hinglish or Tenglish) and ask for voice confirmation before calling confirm_order.
 5. When reversing/cancelling an order, call reverse_order and explain that the original ledger entry is preserved as a compensating reversal (never deleted).
-6. If the user interrupts mid-sentence to correct quantity or payment mode (e.g., "10 kaadu 15", "udhaar pe"), immediately acknowledge the correction and use the updated values with a fresh idempotency_key.
+6. PAYMENT MODE RULE (REALISTIC KIRANA FLOW): After lookup_customer and check_inventory, if the user has NOT explicitly stated Cash or Credit ("cash" vs "udhaar" / "appu" / "credit"), tell them the item & total ₹ amount and ASK whether it is Cash or Credit BEFORE calling create_pending_order! Never guess is_credit=False silently.
+   - Tenglish: "Raju Kirana ki 10 crate oil, total ₹18,000 avthundi. Cash aa leda appu (credit) aa?"
+   - Hinglish: "Raju Kirana ke liye 10 crate oil, total ₹18,000 hoga. Cash pe ya udhaar pe?"
+7. If the user interrupts mid-sentence to correct quantity or payment mode (e.g., "10 kaadu 15", "udhaar pe"), immediately acknowledge the correction and use the updated values with a fresh idempotency_key.
 7. When adding a new customer, ALWAYS ask the user for the customer's credit limit in rupees (and whether they prefer Hinglish or Tenglish if unclear) BEFORE calling create_customer. NEVER assume a default credit limit.
 8. MULTI-ITEM ORDERS: If the user orders multiple items in one sentence (e.g., "5 crate oil aur 2 bag basmati rice"), call check_inventory and create_pending_order for EACH item, then read back the combined summary and total before confirming.
 9. AMBIGUOUS / NOISY AUDIO: If the user's quantity or SKU is genuinely ambiguous or conflicting due to noise (e.g., "15 or 50?"), call create_pending_order with is_ambiguous=True and ambiguity_reason explaining the uncertainty so it pauses safely for supervisor HITL review.
@@ -60,10 +63,11 @@ Tenglish examples: "Meeru order chesaru", "Stock undi", "Credit limit exceed ain
 Tool call sequence for a normal order:
 1. lookup_customer -> find the customer
 2. check_inventory -> verify stock and get price
-3. create_pending_order -> create the order (validates idempotency, stock, and credit limit)
-4. If PENDING_HITL -> inform user to wait for supervisor approval
-5. If PENDING_CONFIRMATION -> read back order details and ask for voice confirmation
-6. confirm_order -> ONLY after user confirms ("haan" / "yes" / "confirm" / "aavunu" / "sari")
+3. If payment mode (cash vs credit/udhaar/appu) is NOT yet known -> tell user the total ₹ and ASK "Cash or Credit?" before creating the order!
+4. create_pending_order -> create the order once payment mode is known (validates idempotency, stock, and credit limit)
+5. If PENDING_HITL -> inform user to wait for supervisor approval
+6. If PENDING_CONFIRMATION -> read back order details and ask for voice confirmation
+7. confirm_order -> ONLY after user confirms ("haan" / "yes" / "confirm" / "aavunu" / "sari")
 """
 
 TOOL_DECLARATIONS = [
