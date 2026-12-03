@@ -161,6 +161,42 @@ class TestCreatePendingOrder:
         trace = {t["step"]: t["result"] for t in result["trace"]}
         assert trace.get("AUDIO_CONFIDENCE_CHECK") == "PAUSED_FOR_HITL"
 
+    async def test_quantity_correction_supersedes_previous_pending_hitl(self, db_session, sample_customer_near_limit, sample_inventory):
+        """Updating quantity in the same session supersedes the previous pending HITL order."""
+        svc = OrderService(db_session)
+        first = await svc.create_pending_order(
+            customer_id=sample_customer_near_limit.id,
+            sku="OIL-CRATE-15L",
+            quantity=10,
+            is_credit=True,
+            session_id="test-session-supersede",
+            idempotency_key="test-idem-sup-10",
+        )
+        second = await svc.create_pending_order(
+            customer_id=sample_customer_near_limit.id,
+            sku="OIL-CRATE-15L",
+            quantity=15,
+            is_credit=True,
+            session_id="test-session-supersede",
+            idempotency_key="test-idem-sup-15",
+        )
+        assert second["status"] == "PENDING_HITL"
+
+        pending_res = await db_session.execute(
+            select(Order).where(
+                Order.session_id == "test-session-supersede",
+                Order.status == OrderStatus.PENDING_APPROVAL,
+            )
+        )
+        pending_orders = pending_res.scalars().all()
+        assert len(pending_orders) == 1
+        assert pending_orders[0].id == second["order_id"]
+        assert pending_orders[0].quantity == 15
+
+        old_res = await db_session.execute(select(Order).where(Order.id == first["order_id"]))
+        old_order = old_res.scalar_one()
+        assert old_order.status == OrderStatus.REJECTED
+
 
 @pytest.mark.asyncio
 class TestIdempotency:

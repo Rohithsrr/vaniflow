@@ -291,6 +291,30 @@ class OrderService:
             else None
         )
 
+        # Supersede any unconfirmed pending order for the same (session, customer, sku)
+        # so spoken quantity corrections (e.g. 10 -> 15 crates) don't leave stale duplicates in HITL.
+        stale_res = await self.db.execute(
+            select(Order).where(
+                Order.session_id == session_id,
+                Order.customer_id == customer.id,
+                Order.sku == sku,
+                Order.status.in_([OrderStatus.PENDING_CONFIRMATION, OrderStatus.PENDING_APPROVAL]),
+            )
+        )
+        for stale_order in stale_res.scalars().all():
+            old_stale_status = stale_order.status.value
+            stale_order.status = OrderStatus.REJECTED
+            stale_order.approval_notes = f"Superseded by updated order ({quantity} x {sku})"
+            self.db.add(AuditLog(
+                event_type="ORDER_SUPERSEDED",
+                entity_type="order",
+                entity_id=stale_order.id,
+                old_state=json.dumps({"status": old_stale_status, "quantity": stale_order.quantity}),
+                new_state=json.dumps({"status": OrderStatus.REJECTED.value, "superseded_by_qty": quantity}),
+                session_id=session_id,
+                details=f"Superseded previous pending order ({stale_order.quantity}x{sku}) with updated quantity {quantity}",
+            ))
+
         order = Order(
             id=new_uuid(),
             transaction_id=new_uuid(),
