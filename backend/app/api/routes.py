@@ -126,8 +126,8 @@ async def hitl_action(
     if result.get("status") == "ERROR":
         raise HTTPException(status_code=400, detail=result["error"])
 
-    # Resume voice agent workflow if session is active
-    if result.get("session_id"):
+    # Resume voice agent workflow only on approve/reject (modify keeps it in PENDING_APPROVAL)
+    if result.get("session_id") and request.action in ("approve", "reject"):
         await notify_session_hitl(result["session_id"], result)
 
     return result

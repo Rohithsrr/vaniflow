@@ -573,17 +573,18 @@ class OrderService:
                 "session_id": order.session_id,
                 "action_taken": "reject",
                 "notes": order.approval_notes,
+                "custom_notes": notes.strip() if notes and notes.strip() else "",
             }
 
         elif action == "modify" and new_quantity and new_quantity > 0:
             order.quantity = new_quantity
             order.total_amount = item.price_per_unit * new_quantity
-            order.status = OrderStatus.PENDING_CONFIRMATION
-            order.approval_notes = notes or f"Modified to {new_quantity} units by supervisor"
+            # Keep status as PENDING_APPROVAL until supervisor explicitly clicks Approve
+            order.approval_notes = notes.strip() if notes and notes.strip() else f"Quantity modified to {new_quantity} units"
 
         elif action == "approve":
             order.status = OrderStatus.PENDING_CONFIRMATION
-            order.approval_notes = notes or "Approved by supervisor"
+            order.approval_notes = notes.strip() if notes and notes.strip() else "Approved by supervisor"
         else:
             return {"status": "ERROR", "error": "Invalid action or quantity"}
 
@@ -595,7 +596,7 @@ class OrderService:
             new_state=json.dumps({"status": order.status.value, "quantity": order.quantity, "total_amount": order.total_amount}),
             performed_by=approved_by,
             session_id=order.session_id,
-            details=f"HITL {action} by {approved_by}. Notes: {notes}",
+            details=f"HITL {action} by {approved_by}. Notes: {order.approval_notes}",
         )
         self.db.add(audit)
         await self.db.commit()
@@ -613,5 +614,6 @@ class OrderService:
             "session_id": order.session_id,
             "action_taken": action,
             "notes": order.approval_notes,
+            "custom_notes": notes.strip() if notes and notes.strip() else "",
             "latency_ms": round(latency_ms, 2),
         }

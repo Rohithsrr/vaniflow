@@ -350,7 +350,7 @@ class TestHITLApproval:
         assert result["status"] == "REJECTED"
 
     async def test_modify_quantity_on_hitl(self, db_session, sample_customer_near_limit, sample_inventory):
-        """HITL can modify quantity to fit within credit limit."""
+        """HITL modify updates qty/total while staying in PENDING_APPROVAL until approved."""
         svc = OrderService(db_session)
         create_result = await svc.create_pending_order(
             customer_id=sample_customer_near_limit.id,
@@ -362,9 +362,15 @@ class TestHITLApproval:
         )
         order_id = create_result["order_id"]
 
-        result = await svc.hitl_approve(order_id, "modify", 2, "Reduced to 2 crates", "supervisor")
-        assert result["quantity"] == 2
-        assert result["total_amount"] == 2 * 1800.0
+        mod_result = await svc.hitl_approve(order_id, "modify", 2, "Reduced to 2 crates", "supervisor")
+        assert mod_result["quantity"] == 2
+        assert mod_result["total_amount"] == 2 * 1800.0
+        assert mod_result["status"] == "PENDING_APPROVAL"
+        assert mod_result["custom_notes"] == "Reduced to 2 crates"
+
+        app_result = await svc.hitl_approve(order_id, "approve", None, "Pay within 7 days", "supervisor")
+        assert app_result["status"] == "PENDING_CONFIRMATION"
+        assert app_result["custom_notes"] == "Pay within 7 days"
 
     async def test_hitl_on_non_pending_order_fails(self, db_session, confirmed_order):
         svc = OrderService(db_session)

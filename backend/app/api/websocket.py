@@ -51,16 +51,21 @@ async def notify_session_hitl(session_id: str, hitl_result: dict):
 
     if gemini_session:
         try:
-            if action in ("approve", "modify"):
+            custom_notes = (hitl_result.get("custom_notes") or "").strip()
+            note_instruction = (
+                f' Supervisor note: "{custom_notes}". You MUST also convey this supervisor note clearly to the user.'
+                if custom_notes else ""
+            )
+            if action == "approve":
                 prompt = (
-                    f"[SYSTEM NOTIFICATION: Supervisor has {action.upper()}D order {order_id} for "
-                    f"{customer_name} ({qty} x {sku}, total Rs {total:.0f}). "
-                    f"Read back the final order details in the user's language and ask for voice confirmation to commit.]"
+                    f"[SYSTEM NOTIFICATION: Supervisor has APPROVED order {order_id} for "
+                    f"{customer_name} ({qty} x {sku}, total Rs {total:.0f}).{note_instruction} "
+                    f"Read back the final order details in the active language and ask for voice confirmation to commit.]"
                 )
             else:
                 prompt = (
-                    f"[SYSTEM NOTIFICATION: Supervisor has REJECTED order {order_id} for {customer_name}. "
-                    f"Inform the user politely in their language.]"
+                    f"[SYSTEM NOTIFICATION: Supervisor has REJECTED order {order_id} for {customer_name}.{note_instruction} "
+                    f"Inform the user politely in the active language.]"
                 )
             await gemini_session.send_client_content(
                 turns=types.Content(role="user", parts=[types.Part(text=prompt)]),
