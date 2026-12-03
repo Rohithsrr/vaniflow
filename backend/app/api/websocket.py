@@ -155,8 +155,14 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
                 project=settings.GOOGLE_CLOUD_PROJECT,
                 location=settings.GOOGLE_CLOUD_LOCATION,
             )
+            translate_client = genai.Client(
+                vertexai=True,
+                project=settings.GOOGLE_CLOUD_PROJECT,
+                location="global",
+            )
         else:
             client = genai.Client(api_key=settings.GOOGLE_API_KEY)
+            translate_client = client
 
         lang_hint = ""
         if language_mode == "hinglish":
@@ -205,16 +211,15 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
                 if not clean:
                     return
                 try:
-                    resp = await client.aio.models.generate_content(
-                        model="gemini-2.5-flash",
+                    resp = await translate_client.aio.models.generate_content(
+                        model="gemini-3.5-flash",
                         contents=(
-                            "Translate the following Indian kirana sales dialogue (which may be in Telugu, "
-                            "Tenglish, Hindi, Hinglish, or English) into natural English. "
-                            "Return ONLY the English translation, nothing else. If it is already in English, return it as-is.\n\n"
-                            f"Text: {clean}"
+                            "Translate this Indian kirana sales message (Telugu, Tenglish, Hindi, Hinglish, or English) "
+                            "into a single concise English sentence. Output ONLY the English text—no quotes, no notes, no markdown.\n\n"
+                            f"{clean}"
                         ),
                     )
-                    english = (resp.text or "").strip()
+                    english = (resp.text or "").strip().strip('"').strip("'")
                     if english and english.lower() != clean.lower():
                         await send_to_client({
                             "type": "transcript_translation",
@@ -222,7 +227,7 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
                             "english": english,
                         })
                 except Exception as e:
-                    logger.debug(f"[{session_id}] Translation skipped: {e}")
+                    logger.warning(f"[{session_id}] Translation failed: {e}")
 
             user_turn_buf: list[str] = []
             agent_turn_buf: list[str] = []
@@ -451,6 +456,7 @@ async def voice_websocket(websocket: WebSocket, session_id: str, language: str =
                                 "text": text,
                                 "is_final": True,
                             })
+                            asyncio.create_task(translate_and_send("user", text))
                             await gemini_session.send_realtime_input(text=text)
 
             except WebSocketDisconnect:
