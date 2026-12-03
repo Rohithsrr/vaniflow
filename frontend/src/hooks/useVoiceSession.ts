@@ -19,6 +19,8 @@ export interface VoiceSessionState {
   noisePreset: NoisePreset;
   micRms: number;
   estimatedSnrDb: number | null;
+  agentStatus: 'idle' | 'listening' | 'validating' | 'speaking';
+  lastConfirmedOrderId: string | null;
   currentTurnLatency: number | null;
   currentBackendLatency: number | null;
 }
@@ -55,6 +57,8 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
     noisePreset: 'counter',
     micRms: 0,
     estimatedSnrDb: null,
+    agentStatus: 'idle',
+    lastConfirmedOrderId: null,
     currentTurnLatency: null,
     currentBackendLatency: null,
   });
@@ -144,6 +148,7 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
       case 'interrupted':
         addTranscript({ role: 'agent', text: '[Barge-in detected — agent interrupted]', is_barge_in: true });
         addTrace({ type: 'interrupted' });
+        setState(s => ({ ...s, agentStatus: s.isRecording ? 'listening' : 'idle' }));
         if (outputContextRef.current && outputContextRef.current.state !== 'closed') {
           outputContextRef.current.close().catch(() => {});
           outputContextRef.current = null;
@@ -151,15 +156,28 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
         }
         break;
       case 'turn_complete':
-        setState(s => ({ ...s, currentTurnLatency: msg.turn_latency_ms }));
+        setState(s => ({
+          ...s,
+          currentTurnLatency: msg.turn_latency_ms,
+          agentStatus: s.isRecording ? 'listening' : 'idle',
+        }));
         addTrace({ type: 'turn_complete', turn_latency_ms: msg.turn_latency_ms });
         break;
       case 'tool_call_start':
+        setState(s => ({ ...s, agentStatus: 'validating' }));
         addTrace({ type: 'tool_call_start', tool_name: msg.tool_name, args: msg.args, tool_call_id: msg.tool_call_id });
         break;
       case 'tool_call_result':
         addTrace({ type: 'tool_call_result', tool_name: msg.tool_name, result: msg.result, backend_latency_ms: msg.backend_latency_ms, tool_call_id: msg.tool_call_id });
-        setState(s => ({ ...s, currentBackendLatency: msg.backend_latency_ms }));
+        setState(s => ({
+          ...s,
+          currentBackendLatency: msg.backend_latency_ms,
+          agentStatus: s.isRecording ? 'listening' : 'idle',
+          lastConfirmedOrderId:
+            (msg.tool_name === 'confirm_order' && msg.result?.status === 'CONFIRMED')
+              ? String(msg.result.order_id || '')
+              : s.lastConfirmedOrderId,
+        }));
         onDashboardEventRef.current?.();
         break;
       case 'hitl_required':
@@ -181,6 +199,7 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
         setState(s => ({ ...s, telemetry: msg.data }));
         break;
       case 'audio_output':
+        setState(s => s.agentStatus === 'speaking' ? s : { ...s, agentStatus: 'speaking' });
         playAudioData(msg.data);
         break;
       case 'session_timeout':
@@ -303,7 +322,7 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
 
       source.connect(processor);
       processor.connect(ctx.destination);
-      setState(s => ({ ...s, isRecording: true, error: null }));
+      setState(s => ({ ...s, isRecording: true, agentStatus: 'listening', error: null }));
     } catch (e) {
       setState(s => ({ ...s, error: `Microphone access failed: ${e}` }));
     }
@@ -316,7 +335,7 @@ export function useVoiceSession(onDashboardEvent?: () => void): [VoiceSessionSta
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'audio_stream_end' }));
     }
-    setState(s => ({ ...s, isRecording: false }));
+    setState(s => ({ ...s, isRecording: false, agentStatus: 'idle' }));
   }, []);
 
   const sendText = useCallback((text: string) => {

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Mic, MicOff, Wifi, WifiOff, Volume2, Languages,
   Zap, AlertCircle, MessageSquare, Settings, Database,
-  RefreshCw, Radio, ChevronRight
+  RefreshCw, Radio, ChevronRight, Receipt
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { WaveformVisualizer } from './components/WaveformVisualizer';
@@ -30,6 +30,7 @@ export default function App() {
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [textInput, setTextInput] = useState('');
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [dismissedToastId, setDismissedToastId] = useState<string | null>(null);
 
   const transcriptEndRef = useRef<HTMLDivElement>(null);
 
@@ -112,6 +113,18 @@ export default function App() {
             <span className="flex items-center gap-1.5 text-xs text-green-400 bg-green-900/30 px-2.5 py-1 rounded-full">
               <span className="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse" />
               Live Session Active
+            </span>
+          )}
+          {voiceState.isConnected && voiceState.agentStatus !== 'idle' && (
+            <span className={clsx(
+              'text-xs px-2.5 py-1 rounded-full font-medium',
+              voiceState.agentStatus === 'speaking' ? 'bg-brand-900/50 text-brand-300 animate-pulse' :
+              voiceState.agentStatus === 'validating' ? 'bg-blue-900/50 text-blue-300 animate-pulse' :
+              'bg-emerald-900/40 text-emerald-300'
+            )}>
+              {voiceState.agentStatus === 'speaking' ? '🔊 Speaking...' :
+               voiceState.agentStatus === 'validating' ? '⚙️ Validating Policy...' :
+               '🎙️ Listening...'}
             </span>
           )}
           {pendingApprovals.length > 0 && (
@@ -463,6 +476,41 @@ export default function App() {
         customer={dashboard?.customers.find(c => c.id === receiptOrder?.customer_id)}
         onClose={() => setReceiptOrder(null)}
       />
+
+      {voiceState.lastConfirmedOrderId &&
+        voiceState.lastConfirmedOrderId !== dismissedToastId &&
+        (() => {
+          const confirmed = dashboard?.orders.find(o => o.id === voiceState.lastConfirmedOrderId);
+          if (!confirmed) return null;
+          return (
+            <div className="fixed bottom-4 right-4 z-40 bg-gray-900 border border-emerald-500/50 shadow-2xl rounded-xl px-4 py-3 flex items-center gap-3">
+              <div className="text-xs">
+                <div className="font-semibold text-emerald-300">
+                  Order {confirmed.status === 'REVERSED' ? 'Reversed' : 'Confirmed'} — {confirmed.customer_name}
+                </div>
+                <div className="text-gray-400">
+                  {confirmed.sku} × {confirmed.quantity} (₹{confirmed.total_amount.toLocaleString('en-IN')})
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setReceiptOrder(confirmed);
+                  setDismissedToastId(confirmed.id);
+                }}
+                className="flex items-center gap-1 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                View Bill
+              </button>
+              <button
+                onClick={() => setDismissedToastId(confirmed.id)}
+                className="text-gray-500 hover:text-gray-300 text-xs px-1"
+              >
+                ✕
+              </button>
+            </div>
+          );
+        })()}
     </div>
   );
 }
